@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MPEG-4 → MP4 変換</title>
+<style>
+:root{--bg:#e9ecef;--ink:#14213d;--sub:#5b6477;--line:#c9cfd8;--hot:#ff006e;--panel:#f7f8fa}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "Hiragino Sans","Noto Sans JP",system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:28px 16px 48px}
+h1{font-size:1.5rem;margin:0 0 4px}
+.lead{margin:0 0 20px;color:var(--sub);font-size:.92rem}
+#drop{border:2px dashed var(--line);background:var(--panel);border-radius:6px;padding:40px 16px;text-align:center;cursor:pointer}
+#drop b{display:block;margin-bottom:4px}
+#drop span{color:var(--sub);font-size:.9rem}
+button{font:inherit;font-size:.95rem;padding:9px 16px;border:1px solid var(--hot);background:var(--hot);color:#fff;border-radius:4px;cursor:pointer}
+button:focus-visible,#drop:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+a{color:#d4005b}
+video{display:block;max-width:100%;max-height:55vh;margin:12px 0;background:#000}
+#out{display:none}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+#info{font-size:.9rem;color:var(--sub);word-break:break-all}
+.note{margin-top:22px;font-size:.85rem;color:var(--sub)}
+</style>
+</head>
+<body>
+<main>
+<h1>MPEG-4 → MP4 変換</h1>
+<p class="lead">「MPEG-4」と表示される動画の名前と種類を .mp4 にそろえて、写真アプリに保存できる形にします。ファイルはこの端末の中だけで処理され、外部には送信されません。</p>
+<div id="drop" tabindex="0" role="button" aria-label="動画を選ぶ"><b>動画を選択</b><span>.mpeg4 / .m4v / .mov / .mp4 など</span></div>
+<input id="file" type="file" accept="video/*,.mpeg4,.mp4,.m4v,.mov" hidden>
+<div id="out">
+<p id="info"></p>
+<video id="pv" controls playsinline></video>
+<div class="row"><button id="share">写真アプリに保存（共有）</button><a id="dl">ファイルとして保存</a></div>
+<p id="msg" role="status"></p>
+</div>
+<p class="note">これは中身を作り直す変換ではありません。動画の中身がMP4と同じ形式（H.264など）のときに、名前と種類を直します。プレビューが再生できない場合は、この方法では直せません。</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+$('drop').onclick=()=>$('file').click();
+$('drop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('file').click()}};
+let cur=null;
+$('file').onchange=()=>{
+  const f=$('file').files[0];if(!f)return;
+  const base=f.name.replace(/\.[^.]*$/,'')||'video';
+  cur=new File([f],base+'.mp4',{type:'video/mp4'});
+  const url=URL.createObjectURL(cur);
+  $('out').style.display='block';
+  $('info').textContent=`${f.name}（${(f.size/1048576).toFixed(1)}MB）→ ${cur.name}`;
+  $('msg').textContent='';
+  const v=$('pv');v.onerror=()=>{$('msg').textContent='この動画はブラウザで再生できませんでした。名前を変えるだけでは直らない形式（MPEG-4 Part 2 など）の可能性があります。'};
+  v.src=url;
+  $('dl').href=url;$('dl').download=cur.name;
+};
+$('share').onclick=async()=>{
+  if(!cur)return;
+  try{
+    if(navigator.canShare&&navigator.canShare({files:[cur]}))await navigator.share({files:[cur]});
+    else $('msg').textContent='この環境では共有できません。「ファイルとして保存」を使ってください。';
+  }catch(_){}
+};
+</script>
+</body>
+</html>
