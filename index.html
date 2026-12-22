@@ -59,6 +59,7 @@ button.main:hover:not(:disabled){background:#d4005b;border-color:#d4005b}
 <button id="addkey" style="display:none" title="ロゴが動く動画で、別の場面でのロゴの位置を教えます">ロゴの位置を追加</button>
 <input id="aiurl" placeholder="Colabの接続コードを貼る" style="display:none;width:210px;font:inherit;font-size:.85rem;padding:6px 8px;border:1px solid var(--line);border-radius:4px">
 <button id="aigo" class="main" style="display:none">AIで消す</button>
+<button id="aiprev" style="display:none" title="前回のAI処理の結果を、もう一度受け取ります">前回の結果を受け取る</button>
 <button id="trkexp" style="display:none" title="ProPainter（Colab）に渡す追跡データを保存します">AI用データを保存</button>
 <button id="exp" class="main" style="display:none">動画を書き出す</button>
 <button id="other">別のファイル</button>
@@ -213,7 +214,7 @@ let mode='image',v=null,vFile=null,op=null,exporting=null,aCtx=null,aDest=null;
 function setMode(s){
   mode=s;const vd=s==='video';
   $('exp').style.display=vd?'':'none';$('save').style.display=vd?'none':'';
-  $('seekL').style.display=$('trkL').style.display=$('addkey').style.display=$('trkexp').style.display=$('aiurl').style.display=$('aigo').style.display=vd?'':'none';$('undo').disabled=true;
+  $('seekL').style.display=$('trkL').style.display=$('addkey').style.display=$('trkexp').style.display=$('aiurl').style.display=$('aigo').style.display=$('aiprev').style.display=vd?'':'none';$('undo').disabled=true;
 }
 function loadVideo(f){
   cancelExport();op=null;aCtx=aDest=null;vFile=f;
@@ -636,6 +637,7 @@ $('aigo').onclick=async()=>{
       x.onerror=()=>rej(new Error('送れませんでした。動画が大きすぎる（100MB超）可能性があります'));
       x.send(fd);
     });
+    try{localStorage.setItem('aijob',id)}catch(_){}
     for(;;){
       await new Promise(r=>setTimeout(r,3000));
       let j;
@@ -646,13 +648,38 @@ $('aigo').onclick=async()=>{
       msg.textContent=`AIで処理中… ${j.msg}（${j.elapsed}秒経過）。このページとColabを開いたままにしてください。`;
     }
     msg.textContent='できあがった動画を受け取っています…';
-    const b=await(await fetch(cn.base+'/result?id='+id,{headers:H})).blob();
-    const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='final.mp4';
-    a.textContent='▶ できあがった動画を保存（タップ）';a.style.cssText='display:inline-block;margin-top:8px;font-weight:bold;color:#d4005b';
-    $('aiout').replaceChildren(a);a.click();
-    msg.textContent='完了しました。自動で保存されない場合は、下のリンクをタップしてください。';
+    showResult(await(await fetch(cn.base+'/result?id='+id,{headers:H})).blob());
   }catch(e){msg.textContent='失敗しました：'+e.message}
   finally{$('aigo').disabled=false}
+};
+
+// 結果の受け取り：自動ダウンロードはせず、プレビューと保存ボタンを出す（iPhoneでページが再読み込みされるのを避けるため）
+function showResult(blob){
+  const file=new File([blob],'final.mp4',{type:'video/mp4'}),url=URL.createObjectURL(file);
+  const box=$('aiout');box.replaceChildren();
+  const vd=document.createElement('video');vd.src=url;vd.controls=true;vd.playsInline=true;vd.style.cssText='max-width:100%;max-height:60vh;display:block;margin:8px 0;background:#000';
+  const row=document.createElement('div');row.style.cssText='display:flex;flex-wrap:wrap;gap:10px;align-items:center';
+  const sh=document.createElement('button');sh.className='main';sh.textContent='写真アプリに保存（共有）';
+  sh.onclick=async()=>{
+    try{
+      if(navigator.canShare&&navigator.canShare({files:[file]}))await navigator.share({files:[file]});
+      else alert('この環境では共有できません。右のリンクから保存してください。');
+    }catch(_){}
+  };
+  const dl=document.createElement('a');dl.href=url;dl.download='final.mp4';dl.textContent='ファイルとして保存';dl.style.color='#d4005b';
+  row.append(sh,dl);box.append(vd,row);
+  msg.textContent='できあがりました。確認して、「写真アプリに保存（共有）」を押してください（「ビデオを保存」を選びます）。';
+}
+$('aiprev').onclick=async()=>{
+  const cn=aiConn(),id=(()=>{try{return localStorage.getItem('aijob')}catch(_){return null}})();
+  if(!cn)return msg.textContent='接続コードを入れてください。';
+  if(!id)return msg.textContent='前回の処理の記録がありません。';
+  msg.textContent='受け取っています…';
+  try{
+    const r=await fetch(cn.base+'/result?id='+id,{headers:{'X-Key':cn.key}});
+    if(!r.ok)throw 0;
+    showResult(await r.blob());
+  }catch(_){msg.textContent='受け取れませんでした。Colabが止まった、または接続コードが変わった可能性があります。'}
 };
 </script>
 </body>
