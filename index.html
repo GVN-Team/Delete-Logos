@@ -57,12 +57,15 @@ button.main:hover:not(:disabled){background:#d4005b;border-color:#d4005b}
 <label id="seekL" style="display:none">位置 <input id="seek" type="range" min="0" max="1000" value="0"></label>
 <button id="save">PNGで保存</button>
 <button id="addkey" style="display:none" title="ロゴが動く動画で、別の場面でのロゴの位置を教えます">ロゴの位置を追加</button>
+<input id="aiurl" placeholder="Colabの接続コードを貼る" style="display:none;width:210px;font:inherit;font-size:.85rem;padding:6px 8px;border:1px solid var(--line);border-radius:4px">
+<button id="aigo" class="main" style="display:none">AIで消す</button>
 <button id="trkexp" style="display:none" title="ProPainter（Colab）に渡す追跡データを保存します">AI用データを保存</button>
 <button id="exp" class="main" style="display:none">動画を書き出す</button>
 <button id="other">別のファイル</button>
 </div>
 <div id="stage"><canvas id="c"></canvas><canvas id="m"></canvas></div>
 <p id="msg" role="status"></p>
+<div id="aiout"></div>
 </div>
 
 <p class="note">自分で作った画像や、編集の許可がある素材にだけ使ってください。他人のロゴや透かしの除去は権利侵害になることがあります。背景が単色〜なだらかなグラデーションの部分で最もきれいに消えます。</p>
@@ -210,7 +213,7 @@ let mode='image',v=null,vFile=null,op=null,exporting=null,aCtx=null,aDest=null;
 function setMode(s){
   mode=s;const vd=s==='video';
   $('exp').style.display=vd?'':'none';$('save').style.display=vd?'none':'';
-  $('seekL').style.display=$('trkL').style.display=$('addkey').style.display=$('trkexp').style.display=vd?'':'none';$('undo').disabled=true;
+  $('seekL').style.display=$('trkL').style.display=$('addkey').style.display=$('trkexp').style.display=$('aiurl').style.display=$('aigo').style.display=vd?'':'none';$('undo').disabled=true;
 }
 function loadVideo(f){
   cancelExport();op=null;aCtx=aDest=null;vFile=f;
@@ -560,7 +563,7 @@ function addTexture(px,mask,w,h,ox,oy){
 }
 
 // --- ProPainter用：ロゴの位置を全コマ分だけ記録して保存（消す処理はしない）---
-$('trkexp').onclick=async()=>{
+async function collectTrack(){
   if(!op){if(!dirty)return msg.textContent='先にロゴをなぞって「消す」を押してください。';buildVideoOp();if(!op)return}
   const fps=v.fps||30,total=Math.floor(v.duration*fps),me={};
   exporting=me;$('trkexp').disabled=true;$('exp').disabled=true;v.pause();
@@ -582,9 +585,74 @@ $('trkexp').onclick=async()=>{
   g.putImageData(id,0,0);
   const data={fps,duration:v.duration,canvasW:c.width,canvasH:c.height,videoW:v.videoWidth,videoH:v.videoHeight,w:op.w,h:op.h,mask:cv.toDataURL('image/png').split(',')[1],frames};
   exporting=null;$('trkexp').disabled=false;$('exp').disabled=false;
+  return data;
+}
+$('trkexp').onclick=async()=>{
+  const data=await collectTrack();if(!data)return;
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
   a.download='track.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
-  msg.textContent='track.json を保存しました。元の動画と一緒にColabのノートブックにアップロードしてください。';
+  msg.textContent='track.json を保存しました。';
+};
+
+// --- Colab（Cloudflareの無料トンネル経由）に送ってAIで消す ---
+function aiConn(){
+  let u;try{u=new URL($('aiurl').value.trim())}catch(_){return null}
+  return{base:u.origin,key:u.searchParams.get('k')||''};
+}
+// 接続コード：Renderのビルド時に環境変数で埋め込む初期値（未設定なら空）。Colabを動かし直すと変わるので、新しいコードは欄に貼るか、ページのアドレスの末尾に #ai=（エンコードしたコード）を付けて開くと入ります。
+const AI_DEFAULT='__AI_DEFAULT__'.startsWith('__')?'':'__AI_DEFAULT__';   // ビルド時に環境変数 AI_CODE で置き換える
+(()=>{
+  let v=AI_DEFAULT;
+  try{
+    const saved=localStorage.getItem('aiurl')||'';
+    if(localStorage.getItem('aidef')===AI_DEFAULT&&saved)v=saved;   // 埋め込み値が変わっていなければ、最後に使ったコードを優先
+    localStorage.setItem('aidef',AI_DEFAULT);
+  }catch(_){}
+  const h=(location.hash.match(/ai=([^&]+)/)||[])[1];
+  if(h){try{v=decodeURIComponent(h);history.replaceState(null,'',location.pathname+location.search)}catch(_){}}
+  $('aiurl').value=v;
+})();
+$('aigo').onclick=async()=>{
+  const cn=aiConn();
+  if(!cn)return msg.textContent='Colabに表示された接続コード（https:// で始まるもの）を貼り付けてください。';
+  try{localStorage.setItem('aiurl',$('aiurl').value.trim())}catch(_){}
+  const H={'X-Key':cn.key};$('aiout').replaceChildren();
+  msg.textContent='Colabに接続しています…';
+  try{
+    const r=await fetch(cn.base+'/ping',{headers:H}),j=await r.json();
+    if(!r.ok)throw 0;
+    if(j.busy)return msg.textContent='Colabが別の処理中です。終わるまで待ってください。';
+  }catch(_){return msg.textContent='Colabにつながりません。ノートブックが動いているか、接続コードが今回表示されたものか確認してください（Colabを動かし直すたびに変わります）。'}
+  $('aigo').disabled=true;
+  try{
+    const d=await collectTrack();if(!d)return;
+    const fd=new FormData();
+    fd.append('video',vFile,vFile.name);
+    fd.append('track',new Blob([JSON.stringify(d)],{type:'application/json'}),'track.json');
+    const id=await new Promise((res,rej)=>{
+      const x=new XMLHttpRequest();x.open('POST',cn.base+'/process');x.setRequestHeader('X-Key',cn.key);
+      x.upload.onprogress=e=>{if(e.lengthComputable)msg.textContent=`動画をColabに送っています… ${Math.round(e.loaded/e.total*100)}%`};
+      x.onload=()=>{try{const j=JSON.parse(x.responseText);x.status<300&&j.id?res(j.id):rej(new Error(j.error||x.status))}catch(e){rej(e)}};
+      x.onerror=()=>rej(new Error('送れませんでした。動画が大きすぎる（100MB超）可能性があります'));
+      x.send(fd);
+    });
+    for(;;){
+      await new Promise(r=>setTimeout(r,3000));
+      let j;
+      try{j=await(await fetch(cn.base+'/status',{headers:H})).json()}
+      catch(_){msg.textContent='Colabとの接続が一時的に切れました。再接続しています…';continue}
+      if(j.state==='error')return msg.textContent='Colab側でエラーが出ました：'+j.msg;
+      if(j.state==='done')break;
+      msg.textContent=`AIで処理中… ${j.msg}（${j.elapsed}秒経過）。このページとColabを開いたままにしてください。`;
+    }
+    msg.textContent='できあがった動画を受け取っています…';
+    const b=await(await fetch(cn.base+'/result?id='+id,{headers:H})).blob();
+    const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='final.mp4';
+    a.textContent='▶ できあがった動画を保存（タップ）';a.style.cssText='display:inline-block;margin-top:8px;font-weight:bold;color:#d4005b';
+    $('aiout').replaceChildren(a);a.click();
+    msg.textContent='完了しました。自動で保存されない場合は、下のリンクをタップしてください。';
+  }catch(e){msg.textContent='失敗しました：'+e.message}
+  finally{$('aigo').disabled=false}
 };
 </script>
 </body>
