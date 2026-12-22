@@ -57,6 +57,7 @@ button.main:hover:not(:disabled){background:#d4005b;border-color:#d4005b}
 <label id="seekL" style="display:none">位置 <input id="seek" type="range" min="0" max="1000" value="0"></label>
 <button id="save">PNGで保存</button>
 <button id="addkey" style="display:none" title="ロゴが動く動画で、別の場面でのロゴの位置を教えます">ロゴの位置を追加</button>
+<button id="trkexp" style="display:none" title="ProPainter（Colab）に渡す追跡データを保存します">AI用データを保存</button>
 <button id="exp" class="main" style="display:none">動画を書き出す</button>
 <button id="other">別のファイル</button>
 </div>
@@ -209,7 +210,7 @@ let mode='image',v=null,vFile=null,op=null,exporting=null,aCtx=null,aDest=null;
 function setMode(s){
   mode=s;const vd=s==='video';
   $('exp').style.display=vd?'':'none';$('save').style.display=vd?'none':'';
-  $('seekL').style.display=$('trkL').style.display=$('addkey').style.display=vd?'':'none';$('undo').disabled=true;
+  $('seekL').style.display=$('trkL').style.display=$('addkey').style.display=$('trkexp').style.display=vd?'':'none';$('undo').disabled=true;
 }
 function loadVideo(f){
   cancelExport();op=null;aCtx=aDest=null;vFile=f;
@@ -226,7 +227,7 @@ function loadVideo(f){
   v.onseeked=()=>{if(!exporting)drawFrame(true)};
   v.onerror=()=>alert('この動画を読み込めませんでした。MP4（H.264）かWebMを試してください。');
 }
-function drawFrame(glob){
+function drawFrame(glob,noApply){
   cx.drawImage(v,0,0,c.width,c.height);
   if(op){
     const tr=op.tr;
@@ -235,7 +236,7 @@ function drawFrame(glob){
       if(kp){tr.x=kp.x;tr.y=kp.y;tr.rr=Math.max(10,Math.round(.02*Math.max(c.width,c.height)));track(false)}  // 登録した位置の近くで微調整
       else{tr.rr=0;track(glob||(tr.lost&&tr.lostN%10===9))}
     }
-    applyOp();
+    if(!noApply)applyOp();
   }
 }
 $('seek').oninput=()=>{if(v&&!exporting)v.currentTime=$('seek').value/1000*v.duration};
@@ -557,6 +558,34 @@ function addTexture(px,mask,w,h,ox,oy){
   for(let i=0;i<mask.length;i++)if(mask[i])for(let k=0;k<3;k++)px[i*4+k]+=Math.max(-L,Math.min(L,R[k][i]));
   return true;
 }
+
+// --- ProPainter用：ロゴの位置を全コマ分だけ記録して保存（消す処理はしない）---
+$('trkexp').onclick=async()=>{
+  if(!op){if(!dirty)return msg.textContent='先にロゴをなぞって「消す」を押してください。';buildVideoOp();if(!op)return}
+  const fps=v.fps||30,total=Math.floor(v.duration*fps),me={};
+  exporting=me;$('trkexp').disabled=true;$('exp').disabled=true;v.pause();
+  const frames=[],t0=performance.now();
+  for(let i=0;i<total;i++){
+    if(exporting!==me)return;
+    await seekTo((i+.5)/fps);
+    drawFrame(i===0,true);
+    const tr=op.tr,use=tr&&$('trk').checked;
+    frames.push(use?[tr.x,tr.y]:[op.x0,op.y0]);
+    if(i%10===0){
+      const rest=Math.round((performance.now()-t0)/1000/(i+1)*(total-i-1));
+      msg.textContent=`ロゴの位置を記録中… ${Math.round(i/total*100)}%（残り約${rest}秒）`;$('seek').value=i/total*1000;
+    }
+  }
+  const cv=document.createElement('canvas');cv.width=op.w;cv.height=op.h;
+  const g=cv.getContext('2d'),id=g.createImageData(op.w,op.h);
+  for(let i=0;i<op.mask.length;i++){const t=op.mask[i]?255:0;id.data.set([t,t,t,255],i*4)}
+  g.putImageData(id,0,0);
+  const data={fps,duration:v.duration,canvasW:c.width,canvasH:c.height,videoW:v.videoWidth,videoH:v.videoHeight,w:op.w,h:op.h,mask:cv.toDataURL('image/png').split(',')[1],frames};
+  exporting=null;$('trkexp').disabled=false;$('exp').disabled=false;
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+  a.download='track.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+  msg.textContent='track.json を保存しました。元の動画と一緒にColabのノートブックにアップロードしてください。';
+};
 </script>
 </body>
 </html>
