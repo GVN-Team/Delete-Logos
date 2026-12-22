@@ -3,64 +3,112 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MPEG-4 → MP4 変換</title>
+<title>MPEG-4 → MP4 変換（複数対応）</title>
 <style>
 :root{--bg:#e9ecef;--ink:#14213d;--sub:#5b6477;--line:#c9cfd8;--hot:#ff006e;--panel:#f7f8fa}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "Hiragino Sans","Noto Sans JP",system-ui,sans-serif}
-main{max-width:640px;margin:0 auto;padding:28px 16px 48px}
+main{max-width:720px;margin:0 auto;padding:28px 16px 48px}
 h1{font-size:1.5rem;margin:0 0 4px}
 .lead{margin:0 0 20px;color:var(--sub);font-size:.92rem}
-#drop{border:2px dashed var(--line);background:var(--panel);border-radius:6px;padding:40px 16px;text-align:center;cursor:pointer}
+#drop{border:2px dashed var(--line);background:var(--panel);border-radius:6px;padding:36px 16px;text-align:center;cursor:pointer}
+#drop.on{border-color:var(--hot)}
 #drop b{display:block;margin-bottom:4px}
 #drop span{color:var(--sub);font-size:.9rem}
-button{font:inherit;font-size:.95rem;padding:9px 16px;border:1px solid var(--hot);background:var(--hot);color:#fff;border-radius:4px;cursor:pointer}
+button{font:inherit;font-size:.92rem;padding:8px 14px;border:1px solid var(--ink);background:transparent;color:var(--ink);border-radius:4px;cursor:pointer}
+button.main{background:var(--hot);border-color:var(--hot);color:#fff}
 button:focus-visible,#drop:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 a{color:#d4005b}
-video{display:block;max-width:100%;max-height:55vh;margin:12px 0;background:#000}
-#out{display:none}
-.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-#info{font-size:.9rem;color:var(--sub);word-break:break-all}
+#out{display:none;margin-top:16px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+#count{color:var(--sub);font-size:.9rem;flex:1}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+li{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px;display:grid;grid-template-columns:120px 1fr;gap:12px;align-items:start}
+video{width:120px;height:80px;object-fit:cover;background:#000;border-radius:3px}
+.nm{font-weight:600;word-break:break-all;font-size:.92rem}
+.sub{color:var(--sub);font-size:.82rem;word-break:break-all}
+.err{color:#b00020;font-size:.82rem}
+.acts{display:flex;gap:12px;margin-top:4px;font-size:.88rem;align-items:center}
+.acts button{padding:3px 10px;font-size:.82rem}
+#msg{min-height:1.6em;font-size:.9rem;color:var(--sub)}
 .note{margin-top:22px;font-size:.85rem;color:var(--sub)}
 </style>
 </head>
 <body>
 <main>
 <h1>MPEG-4 → MP4 変換</h1>
-<p class="lead">「MPEG-4」と表示される動画の名前と種類を .mp4 にそろえて、写真アプリに保存できる形にします。ファイルはこの端末の中だけで処理され、外部には送信されません。</p>
-<div id="drop" tabindex="0" role="button" aria-label="動画を選ぶ"><b>動画を選択</b><span>.mpeg4 / .m4v / .mov / .mp4 など</span></div>
-<input id="file" type="file" accept="video/*,.mpeg4,.mp4,.m4v,.mov" hidden>
+<p class="lead">「MPEG-4」と表示される動画の名前と種類を .mp4 にそろえて、写真アプリに保存できる形にします。複数まとめて選べます。ファイルはこの端末の中だけで処理され、外部には送信されません。</p>
+<div id="drop" tabindex="0" role="button" aria-label="動画を選ぶ"><b>動画を選択（複数OK）</b><span>.mpeg4 / .m4v / .mov / .mp4 など。ドロップもできます</span></div>
+<input id="file" type="file" accept="video/*,.mpeg4,.mp4,.m4v,.mov" multiple hidden>
 <div id="out">
-<p id="info"></p>
-<video id="pv" controls playsinline></video>
-<div class="row"><button id="share">写真アプリに保存（共有）</button><a id="dl">ファイルとして保存</a></div>
-<p id="msg" role="status"></p>
+<div class="bar">
+<span id="count"></span>
+<button id="share" class="main">まとめて写真アプリに保存（共有）</button>
+<button id="all">まとめてファイル保存</button>
+<button id="clear">全部消す</button>
 </div>
-<p class="note">これは中身を作り直す変換ではありません。動画の中身がMP4と同じ形式（H.264など）のときに、名前と種類を直します。プレビューが再生できない場合は、この方法では直せません。</p>
+<p id="msg" role="status"></p>
+<ul id="list"></ul>
+</div>
+<p class="note">これは中身を作り直す変換ではありません。動画の中身がMP4と同じ形式（H.264など）のときに、名前と種類を直します。プレビューが再生できないものは、この方法では直せません。「まとめてファイル保存」は、ブラウザによって最初の1本しか保存されないことがあります。そのときは「まとめて写真アプリに保存」を使ってください。</p>
 </main>
 <script>
 const $=id=>document.getElementById(id);
-$('drop').onclick=()=>$('file').click();
-$('drop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('file').click()}};
-let cur=null;
-$('file').onchange=()=>{
-  const f=$('file').files[0];if(!f)return;
-  const base=f.name.replace(/\.[^.]*$/,'')||'video';
-  cur=new File([f],base+'.mp4',{type:'video/mp4'});
-  const url=URL.createObjectURL(cur);
-  $('out').style.display='block';
-  $('info').textContent=`${f.name}（${(f.size/1048576).toFixed(1)}MB）→ ${cur.name}`;
-  $('msg').textContent='';
-  const v=$('pv');v.onerror=()=>{$('msg').textContent='この動画はブラウザで再生できませんでした。名前を変えるだけでは直らない形式（MPEG-4 Part 2 など）の可能性があります。'};
-  v.src=url;
-  $('dl').href=url;$('dl').download=cur.name;
-};
+const drop=$('drop'),file=$('file'),list=$('list');
+let items=[];
+drop.onclick=()=>file.click();
+drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();file.click()}};
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('on')};
+drop.ondragleave=()=>drop.classList.remove('on');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('on');add(e.dataTransfer.files)};
+file.onchange=()=>{add(file.files);file.value=''};
+
+function uniq(name){
+  const m=name.match(/^(.*?)(\.mp4)$/),base=m[1];let n=name,i=2;
+  while(items.some(it=>it.file.name===n))n=`${base} (${i++}).mp4`;
+  return n;
+}
+function add(fs){
+  for(const f of fs){
+    if(f.type&&!f.type.startsWith('video/')&&!/\.(mpeg4|mp4|m4v|mov)$/i.test(f.name))continue;
+    const name=uniq((f.name.replace(/\.[^.]*$/,'')||'video')+'.mp4');
+    const file=new File([f],name,{type:'video/mp4'});
+    items.push({file,orig:f.name,url:URL.createObjectURL(file),bad:false});
+  }
+  render();
+}
+function render(){
+  $('out').style.display=items.length?'block':'none';
+  $('count').textContent=`${items.length}本`;
+  list.replaceChildren();
+  items.forEach((it,i)=>{
+    const li=document.createElement('li');
+    const v=document.createElement('video');v.src=it.url;v.preload='metadata';v.controls=true;v.playsInline=true;v.muted=true;
+    const d=document.createElement('div');
+    const nm=document.createElement('div');nm.className='nm';nm.textContent=it.file.name;
+    const sb=document.createElement('div');sb.className='sub';sb.textContent=`元：${it.orig}（${(it.file.size/1048576).toFixed(1)}MB）`;
+    const er=document.createElement('div');er.className='err';er.textContent=it.bad?'再生できません。名前を変えるだけでは直らない形式かもしれません。':'';
+    v.onerror=()=>{it.bad=true;er.textContent='再生できません。名前を変えるだけでは直らない形式かもしれません。'};
+    const ac=document.createElement('div');ac.className='acts';
+    const a=document.createElement('a');a.href=it.url;a.download=it.file.name;a.textContent='保存';
+    const rm=document.createElement('button');rm.textContent='外す';
+    rm.onclick=()=>{URL.revokeObjectURL(it.url);items.splice(i,1);render()};
+    ac.append(a,rm);d.append(nm,sb,er,ac);li.append(v,d);list.append(li);
+  });
+}
+$('clear').onclick=()=>{items.forEach(it=>URL.revokeObjectURL(it.url));items=[];$('msg').textContent='';render()};
 $('share').onclick=async()=>{
-  if(!cur)return;
+  const files=items.map(it=>it.file);if(!files.length)return;
   try{
-    if(navigator.canShare&&navigator.canShare({files:[cur]}))await navigator.share({files:[cur]});
-    else $('msg').textContent='この環境では共有できません。「ファイルとして保存」を使ってください。';
+    if(navigator.canShare&&navigator.canShare({files}))await navigator.share({files});
+    else $('msg').textContent='この環境では、まとめての共有ができません。各動画の「保存」を使ってください。';
   }catch(_){}
+};
+$('all').onclick=async()=>{
+  for(const it of items){
+    const a=document.createElement('a');a.href=it.url;a.download=it.file.name;document.body.append(a);a.click();a.remove();
+    await new Promise(r=>setTimeout(r,500));
+  }
 };
 </script>
 </body>
